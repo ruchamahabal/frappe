@@ -4,6 +4,7 @@ import re
 from functools import wraps
 
 import frappe
+from frappe.studio.constants import STANDARD_COMPONENT_NAMES
 
 
 def camel_case_to_kebab_case(text, remove_spaces=False):
@@ -169,3 +170,58 @@ def get_exported_app_folders(studio_folder: str) -> list[str]:
 		return []
 	folders = [os.path.join(studio_folder, entry) for entry in sorted(os.listdir(studio_folder))]
 	return [folder for folder in folders if os.path.isfile(get_app_file_path(folder))]
+
+
+def find_vue_components(app_folder: str, hooked_files: list[str] | None = None) -> dict[str, str]:
+	"""Map each custom Vue component's name to its file. A file in the app folder wins over a
+	hooked file of the same name."""
+	components = {}
+	for path in [*find_vue_files(app_folder), *(hooked_files or [])]:
+		name = os.path.basename(path).removesuffix(".vue")
+		if name in STANDARD_COMPONENT_NAMES:
+			log_skipped_vue_component(path, "its name matches a built-in component")
+		elif name in components:
+			log_skipped_vue_component(path, f"{components[name]} already has that name")
+		else:
+			components[name] = path
+	return components
+
+
+def get_hooked_vue_files(frappe_app: str, studio_app: str) -> list[str]:
+	"""Vue files outside the app folder that `frappe_app` lists for `studio_app` in its
+	`studio_app_vue_components` hook. Paths are relative to the frappe app's source folder."""
+	app_root = os.path.dirname(get_studio_folder(frappe_app))
+	hooked = frappe.get_hooks("studio_app_vue_components", {}, app_name=frappe_app)
+	files = []
+	for entry in hooked.get(studio_app) or []:
+		path = os.path.normpath(os.path.join(app_root, entry))
+		if is_hookable_vue_file(path, app_root):
+			files.append(path)
+		else:
+			log_skipped_vue_component(path, f"it is not a .vue file inside {frappe_app}")
+	return files
+
+
+def find_vue_files(folder: str) -> list[str]:
+	files = []
+	for dirpath, dirnames, filenames in os.walk(folder):
+		dirnames.sort()
+		files += [os.path.join(dirpath, name) for name in sorted(filenames) if name.endswith(".vue")]
+	return files
+
+
+def is_hookable_vue_file(path: str, app_root: str) -> bool:
+	real_path, real_root = os.path.realpath(path), os.path.realpath(app_root)
+	return (
+		path.endswith(".vue")
+		and real_path.startswith(real_root + os.sep)
+		and "node_modules" not in real_path.split(os.sep)
+		and os.path.isfile(real_path)
+	)
+
+
+def log_skipped_vue_component(path: str, reason: str) -> None:
+	frappe.log_error(
+		title="Studio: Custom component skipped",
+		message=f"Skipped custom component {path}: {reason}.",
+	)

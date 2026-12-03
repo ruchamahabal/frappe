@@ -17,5 +17,6 @@ export interface CustomVueComponentMeta {
 	component_name: string
 	studio_app: string
 	file_path: string
-	studio_file_path: string
+	// null for a file outside the app folder, registered by the studio_app_vue_components hook
+	studio_file_path: string | null
 }

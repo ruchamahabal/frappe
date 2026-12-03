@@ -480,6 +480,23 @@ To add a Vue component:
 - The file name must be unique in the app and must not match a built-in
   component such as `Button`. Studio skips a conflicting file without showing
   an error in the editor.
+- To use a `.vue` file that lives outside the app folder, such as one shared
+  with the Frappe app's own frontend, list it in the Frappe app's `hooks.py`.
+  The key is the Studio app name. Paths are relative to the Frappe app's
+  source folder:
+
+  ```python
+  studio_app_vue_components = {
+  	"helpdesk": ["shared/src/ArticleIcon.vue"],
+  }
+  ```
+
+  - List each file. Globs and folders are not supported. The file must be
+    inside the same Frappe app and outside `node_modules`.
+  - A file in the app folder wins over a listed file with the same name.
+  - `@app/` imports do not work in a listed file. Its classes need the
+    file's folder in the app's Tailwind `content`.
+  - Refresh the editor after changing the list.
 - Write a normal Vue single-file component. Use Tailwind classes and espresso
   tokens from [DESIGN.md](DESIGN.md). Use one root element where possible, or
   bind `$attrs` to the element that should receive block styles.

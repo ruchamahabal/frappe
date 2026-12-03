@@ -52,6 +52,47 @@ class TestApi(IntegrationTestCase):
 			self.assertEqual([c["component_name"] for c in found], ["PosHeader"])
 			self.assertEqual(get_custom_vue_components("frappe", sibling.name), [])
 
+	def test_custom_components_include_hooked_files_inside_the_frappe_app(self):
+		with exports_in_tempdir() as frappe_app_folder:
+			app = make_studio_app(
+				app_name="hooked-" + frappe.generate_hash(length=8), is_standard=1, frappe_app="frappe"
+			)
+			app_folder = get_export_folder("frappe", app.name)
+			for path in (
+				os.path.join(app_folder, "components", "Brand.vue"),
+				os.path.join(frappe_app_folder, "shared", "Brand.vue"),
+				os.path.join(frappe_app_folder, "shared", "ArticleIcon.vue"),
+				os.path.join(frappe_app_folder, "shared", "Button.vue"),
+				os.path.join(frappe_app_folder, "shared", "node_modules", "Vendor.vue"),
+				os.path.join(os.path.dirname(frappe_app_folder), "Outside.vue"),
+			):
+				os.makedirs(os.path.dirname(path), exist_ok=True)
+				with open(path, "w") as f:
+					f.write("<template><div /></template>")
+
+			hooked = [
+				"shared/Brand.vue",
+				"shared/ArticleIcon.vue",
+				"shared/Button.vue",
+				"shared/node_modules/Vendor.vue",
+				"shared/Missing.vue",
+				"../Outside.vue",
+			]
+			with (
+				patch("frappe.get_hooks", return_value={app.name: hooked}),
+				patch("frappe.log_error") as log_error,
+			):
+				found = {c["component_name"]: c for c in get_custom_vue_components("frappe", app.name)}
+
+			self.assertEqual(sorted(found), ["ArticleIcon", "Brand"])
+			self.assertEqual(found["Brand"]["studio_file_path"], "components/Brand.vue")
+			self.assertIsNone(found["ArticleIcon"]["studio_file_path"])
+			self.assertEqual(
+				found["ArticleIcon"]["file_path"],
+				os.path.join(frappe_app_folder, "shared", "ArticleIcon.vue"),
+			)
+			self.assertEqual(log_error.call_count, 5)
+
 	def test_discovery_endpoints_accept_only_installed_apps(self):
 		self.assertRaises(frappe.ValidationError, get_custom_vue_components, "os", "any-app")
 		self.assertRaises(frappe.ValidationError, get_studio_page_scripts, "os")

@@ -6,7 +6,6 @@ import frappe
 from frappe import _
 from frappe.model import child_table_fields, display_fieldtypes, no_value_fields, std_fields, table_fields
 from frappe.studio import components
-from frappe.studio.constants import STANDARD_COMPONENT_NAMES
 from frappe.studio.doctype.studio_component.studio_component import find_component
 from frappe.studio.files import (
 	ALLOWED_DB_FILE_EXTENSIONS,
@@ -29,8 +28,10 @@ from frappe.studio.sync_json import COMPONENT_FOLDER, sync_component_script
 from frappe.studio.utils import (
 	find_component_scripts,
 	find_script_file,
+	find_vue_components,
 	get_export_folder,
 	get_exported_app_folders,
+	get_hooked_vue_files,
 	get_studio_folder,
 	has_page_write_perm,
 	validate_app_viewer_access,
@@ -146,62 +147,29 @@ def check_app_permission() -> bool:
 
 @frappe.whitelist(methods=["GET"])
 def get_custom_vue_components(frappe_app: str, studio_app: str) -> list[dict]:
-	"""List the custom Vue SFC components one studio app exports, from the folder the build reads.
+	"""List the custom Vue SFC components one studio app exports, from the files the build reads.
 
 	Only a repository app ships them. Require Studio Page read permission, because
 	their metadata includes server file paths.
 	"""
 	frappe.has_permission("Studio Page", ptype="read", throw=True)
 	validate_installed_app(frappe_app)
-	components = []
-	seen_names = set()
-
 	app_folder = get_export_folder(frappe_app, studio_app)
 	if app_folder not in get_exported_app_folders(get_studio_folder(frappe_app)):
 		return []
 
-	def has_reserved_name(name: str) -> bool:
-		if name in STANDARD_COMPONENT_NAMES:
-			frappe.log_error(
-				title="Studio: Custom component name conflict",
-				message=f"Custom component '{component_name}' in {frappe_app}/{studio_app} "
-				f"conflicts with a standard component. Skipping.",
-			)
-			return True
-		return False
-
-	def has_conflicting_name(name: str) -> bool:
-		if name in seen_names:
-			frappe.log_error(
-				title="Studio: Duplicate custom component",
-				message=f"Custom component '{component_name}' in {frappe_app}/{studio_app} "
-				f"conflicts with another component. Skipping.",
-			)
-			return True
-		return False
-
-	for dirpath, _dirnames, filenames in os.walk(app_folder):
-		for filename in sorted(filenames):
-			if not filename.endswith(".vue"):
-				continue
-
-			component_name = filename[:-4]  # remove .vue
-			if has_reserved_name(component_name) or has_conflicting_name(component_name):
-				continue
-
-			seen_names.add(component_name)
-			file_path = os.path.join(dirpath, filename)
-
-			components.append(
-				{
-					"component_name": component_name,
-					"studio_app": studio_app,
-					"file_path": file_path,
-					"studio_file_path": os.path.relpath(file_path, app_folder),
-				}
-			)
-
-	return components
+	found = find_vue_components(app_folder, get_hooked_vue_files(frappe_app, studio_app))
+	return [
+		{
+			"component_name": component_name,
+			"studio_app": studio_app,
+			"file_path": file_path,
+			"studio_file_path": (
+				os.path.relpath(file_path, app_folder) if file_path.startswith(app_folder + os.sep) else None
+			),
+		}
+		for component_name, file_path in found.items()
+	]
 
 
 @frappe.whitelist()

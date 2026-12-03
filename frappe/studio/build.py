@@ -16,9 +16,11 @@ from frappe.studio.doctype.studio_component.studio_component import find_compone
 from frappe.studio.utils import (
 	find_component_scripts,
 	find_script_file,
+	find_vue_components,
 	get_export_folder,
 	get_exported_app_folders,
 	get_exported_app_name,
+	get_hooked_vue_files,
 	get_studio_folder,
 	walk_blocks,
 )
@@ -53,6 +55,7 @@ class StudioAppBuilder:
 		self.components = set()
 		self.studio_component_blocks = {}
 		self.custom_vue_components: dict[str, str] = {}  # {ComponentName: absolute_path}
+		self.vue_component_files: dict[str, str] | None = None
 		self.missing_components: set[str] = set()
 		self.page_scripts: list[dict] = []  # [{page_name, file_path}]
 		self.component_scripts: dict[str, str] = {}  # {component_id: file_path}
@@ -375,12 +378,14 @@ class StudioAppBuilder:
 		if not componentName or not self.app_folder:
 			return
 
-		for dirpath, _dirnames, filenames in os.walk(self.app_folder):
-			if f"{componentName}.vue" in filenames:
-				self.custom_vue_components[componentName] = os.path.join(dirpath, f"{componentName}.vue")
-				return
+		if self.vue_component_files is None:
+			hooked_files = get_hooked_vue_files(self.frappe_app, self.app_name) if self.is_standard else []
+			self.vue_component_files = find_vue_components(self.app_folder, hooked_files)
 
-		self.missing_components.add(componentName)
+		if componentName in self.vue_component_files:
+			self.custom_vue_components[componentName] = self.vue_component_files[componentName]
+		else:
+			self.missing_components.add(componentName)
 
 
 def build_standard_apps(apps: list[str] | None = None) -> None:

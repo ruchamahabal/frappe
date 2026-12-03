@@ -95,7 +95,10 @@
 							<span class="lucide-code mx-1 h-4 w-4 text-ink-green-6" />
 							<p class="text-sm">{{ component.component_name }}</p>
 						</div>
-						<div class="invisible group-hover/vue-component:visible has-[.active-item]:visible">
+						<div
+							v-if="component.studio_file_path"
+							class="invisible group-hover/vue-component:visible has-[.active-item]:visible"
+						>
 							<Dropdown :options="getVueComponentMenu(component)" trigger="click">
 								<template v-slot="{ open }">
 									<button
@@ -294,7 +297,7 @@ function getVueComponentMenu(component: CustomVueComponentMeta) {
 		{
 			label: "Edit Component",
 			icon: "lucide-edit",
-			onClick: () => store.navigateToCodeFile(component.studio_file_path),
+			onClick: () => store.navigateToCodeFile(component.studio_file_path!),
 		},
 		{
 			label: "Delete",
@@ -309,7 +312,7 @@ async function deleteVueComponent(component: CustomVueComponentMeta) {
 	if (!(await confirm(`Delete ${component.component_name}.vue?`))) return
 	await deleteStudioFile(
 		{ frappe_app: store.activeApp?.frappe_app!, studio_app: component.studio_app },
-		component.studio_file_path,
+		component.studio_file_path!,
 	)
 	await store.setCustomComponents()
 }

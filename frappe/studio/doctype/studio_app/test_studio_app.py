@@ -493,6 +493,26 @@ class TestStudioAppBuilder(FrappeTestCase):
 			self.assertEqual(builder.missing_components, set())
 			self.assertIn("PosHeader", builder.custom_vue_components)
 
+	def test_a_hooked_custom_component_resolves(self):
+		app_name = "hooked-comp-app"
+		page_data = {
+			"blocks": [{"componentName": "ArticleIcon", "isCustomVueComponent": True, "children": []}]
+		}
+
+		with mock_studio_app_files(app_name, pages={"page": page_data}) as studio_folder:
+			shared_file = os.path.join(os.path.dirname(studio_folder), "shared", "ArticleIcon.vue")
+			write_file(shared_file, "<template><svg /></template>")
+
+			builder = StudioAppBuilder(app_name, is_standard=True, frappe_app="frappe")
+			with (
+				patch("frappe.studio.utils.get_studio_folder", return_value=studio_folder),
+				patch("frappe.get_hooks", return_value={app_name: ["shared/ArticleIcon.vue"]}),
+			):
+				builder.get_app_components_from_files()
+
+			self.assertEqual(builder.missing_components, set())
+			self.assertEqual(builder.custom_vue_components, {"ArticleIcon": shared_file})
+
 	def test_collects_icons_from_pages_scripts_and_components(self):
 		app = make_studio_app(app_title="Icon App", app_name="icon-app")
 		component = frappe.get_doc(
@@ -784,7 +804,7 @@ def exports_in_tempdir():
 		patch("frappe.get_app_source_path", side_effect=source_path),
 		patch.dict(frappe.conf, {"developer_mode": 1}),
 	):
-		yield
+		yield os.path.join(tmpdir, "frappe")
 
 
 def get_renderer_context(app):
