@@ -91,8 +91,10 @@ const isMissingStudioComponent = computed(
 const componentName = computed(() => {
 	if (props.block.isContainer()) return props.block.originalElement || "div"
 	let name = props.block.componentName
-	if (window.is_preview && props.block.isCustomVueComponent) {
-		name = customVueComponentsRegistry.value[name]
+	if (props.block.isCustomVueComponent) {
+		const exposed = pageScope.getExposedComponent(name, evaluationContext.value)
+		if (exposed) return exposed
+		if (window.is_preview) name = customVueComponentsRegistry.value[name]
 	}
 	// the published app stays as it was: end users never see the banner
 	if (window.is_preview && (isMissingStudioComponent.value || !name || isUnregistered(name))) {
@@ -193,7 +195,10 @@ const showComponent = computed(() => {
 type Listener = (...args: any[]) => any
 type ListenerMap = Record<string, Listener | Listener[]>
 
-const componentInstance = useComponentInstance(() => props.block)
+const componentInstance = useComponentInstance(
+	() => props.block,
+	() => evaluationContext.value,
+)
 const componentEmits = computed<string[]>(() => componentInstance.value?.emits || [])
 
 const componentEvents = computed(() => {

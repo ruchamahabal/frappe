@@ -493,6 +493,27 @@ class TestStudioAppBuilder(FrappeTestCase):
 			self.assertEqual(builder.missing_components, set())
 			self.assertIn("PosHeader", builder.custom_vue_components)
 
+	def test_a_custom_component_that_the_page_script_exposes_resolves(self):
+		app_name = "exposed-comp-app"
+		children = [
+			{"componentName": "ArticleIcon", "isCustomVueComponent": True, "children": []},
+			{"componentName": "ArticelIcon", "isCustomVueComponent": True, "children": []},
+		]
+		page_data = {"blocks": [{"componentName": "container", "children": children}]}
+
+		with mock_studio_app_files(app_name, pages={"page": page_data}) as studio_folder:
+			write_file(
+				os.path.join(studio_folder, frappe.scrub(app_name), "studio_page", "page", "page.js"),
+				'import ArticleIcon from "../../../../shared/ArticleIcon.vue"\n'
+				"export default function setup() {\n\treturn { ArticleIcon }\n}\n",
+			)
+			builder = StudioAppBuilder(app_name, is_standard=True, frappe_app="frappe")
+			with patch("frappe.studio.utils.get_studio_folder", return_value=studio_folder):
+				builder.get_app_components_from_files()
+
+			self.assertEqual(builder.missing_components, {"ArticelIcon"})
+			self.assertEqual(builder.custom_vue_components, {})
+
 	def test_collects_icons_from_pages_scripts_and_components(self):
 		app = make_studio_app(app_title="Icon App", app_name="icon-app")
 		component = frappe.get_doc(

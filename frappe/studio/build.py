@@ -52,6 +52,7 @@ class StudioAppBuilder:
 		self.frappe_app = frappe_app
 		self.components = set()
 		self.studio_component_blocks = {}
+		self.studio_component_scripts: dict[str, str] = {}
 		self.custom_vue_components: dict[str, str] = {}  # {ComponentName: absolute_path}
 		self.missing_components: set[str] = set()
 		self.page_scripts: list[dict] = []  # [{page_name, file_path}]
@@ -242,7 +243,7 @@ class StudioAppBuilder:
 			if not blocks:
 				continue
 			root_block = blocks[0]
-			self._add_block_components(root_block)
+			self._add_block_components(root_block, page.script)
 
 	def get_app_components_from_files(self):
 		"""Extract component names from exported JSON files on disk instead of DB records,
@@ -286,7 +287,7 @@ class StudioAppBuilder:
 				blocks = json.loads(blocks)
 
 			if isinstance(blocks, list) and blocks:
-				self._add_block_components(blocks[0])
+				self._add_block_components(blocks[0], read_script_file(page_dir, entry))
 
 	def _add_icons(self, text: str | None) -> None:
 		self.icons.update(LUCIDE_ICON_REGEX.findall(text or ""))
@@ -299,12 +300,13 @@ class StudioAppBuilder:
 		for match in matches:
 			self.components.add(match)
 
-	def _add_block_components(self, blocks) -> None:
+	def _add_block_components(self, blocks, script: str | None = None) -> None:
+		"""`script` is the page or component script that the blocks bind to."""
 		for block in walk_blocks(blocks):
 			if block.get("isStudioComponent"):
 				self._add_studio_components(block)
 			elif block.get("isCustomVueComponent"):
-				self._add_custom_vue_component(block.get("componentName"))
+				self._add_custom_vue_component(block.get("componentName"), script)
 			elif is_vue_component(block.get("componentName")):
 				self.components.add(block.get("componentName"))
 
@@ -312,7 +314,9 @@ class StudioAppBuilder:
 		if self.is_standard:
 			comp_name = block.get("componentName")
 			if comp_name and comp_name in self.studio_component_blocks:
-				self._add_block_components(self.studio_component_blocks[comp_name])
+				self._add_block_components(
+					self.studio_component_blocks[comp_name], self.studio_component_scripts.get(comp_name)
+				)
 			elif comp_name:
 				self.missing_components.add(comp_name)
 		else:
@@ -325,7 +329,7 @@ class StudioAppBuilder:
 			self._add_component_script(name, script)
 			if isinstance(component_block, str):
 				component_block = frappe.parse_json(component_block)
-			self._add_block_components(component_block)
+			self._add_block_components(component_block, script)
 
 	def _add_component_script(self, name: str, script: str | None) -> None:
 		"""Write a database component's script where the browser runtime loads it from, so its
@@ -368,10 +372,13 @@ class StudioAppBuilder:
 					if isinstance(block, str):
 						block = json.loads(block)
 					self.studio_component_blocks[component_name] = block
+					self.studio_component_scripts[component_name] = read_script_file(
+						components_folder, file.removesuffix(".json")
+					)
 			except (json.JSONDecodeError, OSError):
 				continue
 
-	def _add_custom_vue_component(self, componentName: str):
+	def _add_custom_vue_component(self, componentName: str, script: str | None = None):
 		if not componentName or not self.app_folder:
 			return
 
@@ -380,7 +387,10 @@ class StudioAppBuilder:
 				self.custom_vue_components[componentName] = os.path.join(dirpath, f"{componentName}.vue")
 				return
 
-		self.missing_components.add(componentName)
+		# A script can return a component that it imports. The build cannot run the script,
+		# so it accepts a name that the script mentions.
+		if not re.search(rf"\b{re.escape(componentName)}\b", script or ""):
+			self.missing_components.add(componentName)
 
 
 def build_standard_apps(apps: list[str] | None = None) -> None:
@@ -481,6 +491,10 @@ def write_build_file(path: str, content: str) -> None:
 	# nosemgrep: frappe-semgrep-rules.rules.security.frappe-security-file-traversal
 	with open(path, "w", encoding="utf-8") as f:
 		f.write(content)
+
+
+def read_script_file(folder: str, stem: str) -> str:
+	return frappe.read_file(find_script_file(folder, stem)) or ""
 
 
 def get_tailwind_content(folder: str) -> list[str]:

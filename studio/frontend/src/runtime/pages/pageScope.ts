@@ -354,6 +354,12 @@ export function createPageScope(
 		return path.reduce((current, key) => (current && typeof current === "object" ? current[key] : null), value)
 	}
 
+	// A script can return a component that it imports, as `<script setup>` gives its imports to the template.
+	function getExposedComponent(name: string, localContext: ExpressionEvaluationContext = {}) {
+		const value = getValueFromVariable(name, localContext)
+		return value && ["object", "function"].includes(typeof value) ? value : null
+	}
+
 	// `componentBindings` is what the script of the enclosing Studio Component returned. The local
 	// context holds the same names as plain values, so a write must reach the ref.
 	function setValueInVariable(
@@ -748,6 +754,7 @@ export function createPageScope(
 		variables,
 		setPageVariables,
 		getValueFromVariable,
+		getExposedComponent,
 		setValueInVariable,
 		// page script
 		pageScriptBindings,

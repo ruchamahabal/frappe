@@ -2,6 +2,7 @@ import { ref, watch } from "vue"
 import Block from "@/runtime/utils/block"
 import { customVueComponentsRegistry } from "@/runtime/utils/customVueComponents"
 import useComponentStore from "@/runtime/stores/componentStore"
+import { usePageScope } from "@/runtime/stores/codeStore"
 
 async function resolveComponent(component: any) {
 	if (!component) return {}
@@ -11,9 +12,15 @@ async function resolveComponent(component: any) {
 	return resolved.default || resolved
 }
 
-export default function useComponentInstance(blockGetter: () => Block | undefined) {
+export default function useComponentInstance(
+	blockGetter: () => Block | undefined,
+	contextGetter: () => Record<string, any> = () => ({}),
+) {
 	const componentInstance = ref<any>({})
 	const componentStore = useComponentStore()
+	const pageScope = usePageScope()
+	const getExposedComponent = (block?: Block) =>
+		block?.isCustomVueComponent ? pageScope.getExposedComponent(block.componentName, contextGetter()) : null
 	watch(
 		// a Studio Component's emits change when its script loads or changes
 		() => {
@@ -21,6 +28,7 @@ export default function useComponentInstance(blockGetter: () => Block | undefine
 			return [
 				block?.componentName,
 				block?.isStudioComponent && componentStore.getComponentScript(block.componentName),
+				getExposedComponent(block),
 			]
 		},
 		async () => {
@@ -32,7 +40,8 @@ export default function useComponentInstance(blockGetter: () => Block | undefine
 				return
 			}
 			if (block?.isCustomVueComponent) {
-				const asyncComponent = customVueComponentsRegistry.value[block.componentName]
+				const asyncComponent =
+					getExposedComponent(block) || customVueComponentsRegistry.value[block.componentName]
 				if (!asyncComponent) return
 				componentInstance.value = await resolveComponent(asyncComponent)
 			} else {

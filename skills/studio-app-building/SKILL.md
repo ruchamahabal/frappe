@@ -480,6 +480,27 @@ To add a Vue component:
 - The file name must be unique in the app and must not match a built-in
   component such as `Button`. Studio skips a conflicting file without showing
   an error in the editor.
+- To use a `.vue` file that lives outside the app folder, such as one shared
+  with the Frappe app's own frontend, import it in the page script or the
+  component script and return it. The returned name is the block's
+  `componentName`:
+
+  ```js
+  import ArticleIcon from "@helpdesk/shared/ArticleIcon.vue"
+
+  export default function setup() {
+  	return { ArticleIcon }
+  }
+  ```
+
+  - Only blocks that bind to that script can use it. A block inside a Studio
+    Component needs it from the component's script, not the page's.
+  - A returned component wins over an app-folder file with the same name.
+  - It does not appear in the component panel. Write the block JSON by hand.
+  - The build accepts any name that the script mentions. Check the page in the
+    preview: a wrong name can render blank.
+  - Add the file's folder to the app's Tailwind `content`. See
+    [Tailwind CSS](#tailwind-css).
 - Write a normal Vue single-file component. Use Tailwind classes and espresso
   tokens from [DESIGN.md](DESIGN.md). Use one root element where possible, or
   bind `$attrs` to the element that should receive block styles.

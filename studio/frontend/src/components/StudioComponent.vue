@@ -206,6 +206,8 @@ const componentName = computed(() => {
 	let name = rendersProxy.value ? props.block.getProxyComponent() : props.block.componentName
 
 	if (props.block.isCustomVueComponent) {
+		const exposed = pageScope.getExposedComponent(name, evaluationContext.value)
+		if (exposed) return exposed
 		name = customVueComponentsRegistry.value[name]
 	}
 	if (isMissingStudioComponent.value || !name || isUnregistered(name)) {
