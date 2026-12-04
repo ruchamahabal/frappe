@@ -496,7 +496,8 @@ To add a Vue component:
   - Only blocks that bind to that script can use it. A block inside a Studio
     Component needs it from the component's script, not the page's.
   - A returned component wins over an app-folder file with the same name.
-  - It does not appear in the component panel. Write the block JSON by hand.
+  - The component panel lists it only while that page or component is open
+    in the editor.
   - The build accepts any name that the script mentions. Check the page in the
     preview: a wrong name can render blank.
   - Add the file's folder to the app's Tailwind `content`. See

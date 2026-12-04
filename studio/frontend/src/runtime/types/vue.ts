@@ -17,5 +17,6 @@ export interface CustomVueComponentMeta {
 	component_name: string
 	studio_app: string
 	file_path: string
-	studio_file_path: string
+	// null for a component that a script returns: it has no file in the app folder
+	studio_file_path: string | null
 }

@@ -14,7 +14,8 @@ async function resolveComponent(component: any) {
 
 export default function useComponentInstance(
 	blockGetter: () => Block | undefined,
-	contextGetter: () => Record<string, any> = () => ({}),
+	// In the component editor, the canvas sets the script's values on each block.
+	contextGetter: () => Record<string, any> = () => blockGetter()?.componentContext ?? {},
 ) {
 	const componentInstance = ref<any>({})
 	const componentStore = useComponentStore()
