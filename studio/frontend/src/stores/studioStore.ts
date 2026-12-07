@@ -1,4 +1,4 @@
-import { ref, nextTick, computed, toRaw, shallowReadonly, watch } from "vue"
+import { ref, nextTick, computed, toRaw, shallowReadonly, unref, watch } from "vue"
 import { useDark, useDebounceFn, useStorage, useToggle } from "@vueuse/core"
 import router from "@/router/studio_router"
 import { createEditorAppRouter } from "@/router/editor_app_router"
@@ -640,7 +640,37 @@ const useStudioStore = defineStore("store", () => {
 	async function setCustomComponents() {
 		const frappeApp = isDbApp.value ? "" : activeApp.value!.frappe_app!
 		customVueComponents.value = await reloadCustomVueComponents(frappeApp, activeApp.value?.name ?? "")
-		await registerCustomComponentPaths(customVueComponents.value)
+		await registerVueComponentPaths()
+	}
+
+	// The components that the open page's script, or the edited component's script, returns.
+	// Pinia unwraps the refs of the page scope, so read the bindings with unref.
+	const exposedVueComponents = computed<CustomVueComponentMeta[]>(() => {
+		const canvasStore = useCanvasStore()
+		const bindings =
+			canvasStore.editingMode === "component"
+				? canvasStore.activeCanvas?.getRootBlock()?.componentContext
+				: unref(useCodeStore().pageScope.pageScriptBindings)
+		return Object.entries(bindings || {})
+			.filter(([_name, value]) => isComponentDefinition(value))
+			.map(([name, component]) => ({
+				component_name: name,
+				studio_app: activeApp.value?.name ?? "",
+				// set by the Vue plugin in dev only
+				file_path: component.__file ?? "",
+				studio_file_path: null,
+			}))
+	})
+	watch(exposedVueComponents, registerVueComponentPaths)
+
+	// A script's component goes last: it wins over a file with the same name, as it does on the canvas.
+	function registerVueComponentPaths() {
+		return registerCustomComponentPaths([...customVueComponents.value, ...exposedVueComponents.value])
+	}
+
+	function isComponentDefinition(value: unknown) {
+		if (!value || typeof value !== "object") return false
+		return ["setup", "render", "template", "__asyncLoader"].some((key) => key in value)
 	}
 
 	// Reload source, components and the active page script after file changes.
@@ -879,6 +909,7 @@ const useStudioStore = defineStore("store", () => {
 		// custom components
 		setCustomComponents,
 		customVueComponents,
+		exposedVueComponents,
 		// cross-panel navigation
 		selectedVueFile,
 		selectedComponentScript,

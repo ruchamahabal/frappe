@@ -168,7 +168,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, unref, watch, nextTick } from "vue"
+import { computed, ref, watch, nextTick } from "vue"
 import { useEventListener } from "@vueuse/core"
 import { Dropdown, Tooltip, Button } from "frappe-ui"
 import LucideFlaskConical from "~icons/lucide/flask-conical"
@@ -183,7 +183,6 @@ import { studioComponents } from "@/data/studioComponents"
 import { deleteStudioFile } from "@/data/studioFiles"
 
 import useCanvasStore from "@/stores/canvasStore"
-import useCodeStore from "@/runtime/stores/codeStore"
 import useStudioStore from "@/stores/studioStore"
 import useComponentEditorStore from "@/stores/componentEditorStore"
 import { confirm } from "@/utils/helpers"
@@ -192,7 +191,6 @@ import type { StudioComponent } from "@/runtime/types/Studio/StudioComponent"
 import type { CustomVueComponentMeta } from "@/runtime/types/vue"
 
 const canvasStore = useCanvasStore()
-const codeStore = useCodeStore()
 const store = useStudioStore()
 const componentEditorStore = useComponentEditorStore()
 
@@ -225,28 +223,10 @@ const customVueComponents = computed(() => {
 	)
 })
 
-// The components that the open page's script, or the edited component's script, returns.
-// The store unwraps the refs of the page scope, so read the bindings with unref.
-const exposedVueComponents = computed<CustomVueComponentMeta[]>(() => {
-	const bindings =
-		canvasStore.editingMode === "component"
-			? canvasStore.activeCanvas?.getRootBlock()?.componentContext
-			: unref(codeStore.pageScope.pageScriptBindings)
+const exposedVueComponents = computed(() => {
 	const fileNames = new Set(store.customVueComponents.map((comp) => comp.component_name))
-	return Object.entries(bindings || {})
-		.filter(([name, value]) => !fileNames.has(name) && isComponentDefinition(value))
-		.map(([name]) => ({
-			component_name: name,
-			studio_app: store.activeApp?.name ?? "",
-			file_path: "",
-			studio_file_path: null,
-		}))
+	return store.exposedVueComponents.filter((comp) => !fileNames.has(comp.component_name))
 })
-
-function isComponentDefinition(value: unknown) {
-	if (!value || typeof value !== "object") return false
-	return ["setup", "render", "template", "__asyncLoader"].some((key) => key in value)
-}
 
 const isSearching = computed(() => Boolean(componentFilter.value))
 
