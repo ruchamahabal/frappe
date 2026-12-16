@@ -106,18 +106,19 @@ export function createPageScope(
 			fields = JSON.parse(resource.fields)
 		}
 
+		const filters = useDynamicParams(
+			(onUnresolved) => getEvaluatedFilters(resource.filters, onUnresolved),
+			({ value, unresolved }) => {
+				listResource.update({ filters: value })
+				if (resource.auto && !unresolved) listResource.reload()
+			},
+		)
 		const params: any = {
 			doctype: resource.document_type,
 			fields: fields.length ? fields : "*",
-			filters: useDynamicParams(
-				() => getEvaluatedFilters(resource.filters),
-				(filters) => {
-					listResource.update({ filters })
-					if (listResource.auto) listResource.reload()
-				},
-			),
+			filters: filters.value,
 			pageLength: resource.limit,
-			auto: resource.auto,
+			auto: resource.auto && !filters.unresolved,
 			...getTransforms(resource),
 			...getSuccessErrorHandlers(resource),
 		}
@@ -131,17 +132,18 @@ export function createPageScope(
 	}
 
 	function getAPIResource(resource: APIResource) {
+		const params = useDynamicParams(
+			(onUnresolved) => getAPIParams(resource.params, onUnresolved),
+			({ value, unresolved }) => {
+				apiResource.update({ params: value })
+				if (resource.auto && !unresolved) apiResource.reload()
+			},
+		)
 		const apiResource = createResource({
 			url: resource.url,
 			method: resource.method,
-			params: useDynamicParams(
-				() => getAPIParams(resource.params),
-				(params) => {
-					apiResource.update({ params })
-					if (apiResource.auto) apiResource.reload()
-				},
-			),
-			auto: resource.auto,
+			params: params.value,
+			auto: resource.auto && !params.unresolved,
 			...getTransforms(resource),
 			...getSuccessErrorHandlers(resource),
 		})
@@ -166,9 +168,9 @@ export function createPageScope(
 		// doctype+name), so a filter change means re-resolving the docname and replacing the entry.
 		// loadDoc is the entry's only writer; latestRequest keeps only the newest lookup's result.
 		let latestRequest = 0
-		async function loadDoc(currentFilters: Partial<Filters>) {
+		async function loadDoc({ value: currentFilters, unresolved }: DynamicInput<Partial<Filters>>) {
 			const request = ++latestRequest
-			const docname = await resolveDocnameFromFilters(resource, currentFilters)
+			const docname = unresolved ? undefined : await resolveDocnameFromFilters(resource, currentFilters)
 			if (request !== latestRequest) return
 			if (!docname) {
 				pageResources[resource.resource_name] = undefined
@@ -184,23 +186,35 @@ export function createPageScope(
 			pageResources[resource.resource_name] = doc
 		}
 
-		const filters = useDynamicParams(() => getEvaluatedFilters(resource.filters) || {}, loadDoc)
+		const filters = useDynamicParams(
+			(onUnresolved) => getEvaluatedFilters(resource.filters, onUnresolved) || {},
+			loadDoc,
+		)
 		await loadDoc(filters)
 	}
 
 	// Evaluate a resource's dynamic input ({{ }} filters/params) and return the initial value,
-	// then call onChange whenever a route/variable change alters the result
-	function useDynamicParams<T>(evaluate: () => T, onChange: (value: T) => void): T {
-		const evaluated = computed(evaluate)
+	// then call onChange whenever a route/variable change alters the result.
+	// A {{ }} input is unresolved while it gives undefined, for example the data of a data source
+	// that has not loaded. Until then a data source does not fetch on its own.
+	function useDynamicParams<T>(
+		evaluate: (onUnresolved: () => void) => T,
+		onChange: (input: DynamicInput<T>) => void,
+	): DynamicInput<T> {
+		const input = computed(() => {
+			let unresolved = false
+			const value = evaluate(() => (unresolved = true))
+			return { value, unresolved }
+		})
 		const stop = watch(
-			() => JSON.stringify(evaluated.value),
-			() => onChange(evaluated.value),
+			() => JSON.stringify(input.value),
+			() => onChange(input.value),
 		)
 		resourceWatchers.push(stop)
-		return evaluated.value
+		return input.value
 	}
 
-	const getEvaluatedFilters = (filters: Filters | null = null) => {
+	const getEvaluatedFilters = (filters: Filters | null = null, onUnresolved?: () => void) => {
 		if (!filters) return
 		if (typeof filters === "string") {
 			filters = JSON.parse(filters)
@@ -210,35 +224,31 @@ export function createPageScope(
 
 		for (const key in filters) {
 			const raw = filters[key]
-			if (Array.isArray(raw)) {
-				// A list filter is [operator, value] and Frappe unpacks exactly that pair —
-				// the operator must survive to the wire (stripping it turned "!=" and
-				// "not in" filters into equality/bare lists). A flat [op, v1, v2, ...] is
-				// a malformed multi-value filter from older saves — recover it.
-				const operator = raw[0]
-				const value = raw.length > 2 ? raw.slice(1) : raw[1]
-				const evaluated = evaluateFilterValue(value)
-				evaluatedFilters[key] = evaluated === undefined ? undefined : [operator, evaluated]
-			} else {
-				evaluatedFilters[key] = evaluateFilterValue(raw)
-			}
+			const isList = Array.isArray(raw)
+			// A list filter is [operator, value] and Frappe unpacks exactly that pair —
+			// the operator must survive to the wire (stripping it turned "!=" and
+			// "not in" filters into equality/bare lists). A flat [op, v1, v2, ...] is
+			// a malformed multi-value filter from older saves — recover it.
+			const value = isList ? (raw.length > 2 ? raw.slice(1) : raw[1]) : raw
+			const evaluated = evaluateFilterValue(value, onUnresolved)
+			// a {{ }} value of null is empty, so the filter is left out
+			if (evaluated === null && isDynamicValue(value)) continue
+			evaluatedFilters[key] = isList && evaluated !== undefined ? [raw[0], evaluated] : evaluated
 		}
 
 		return evaluatedFilters
 	}
 
-	const evaluateFilterValue = (value: any): any => {
+	const evaluateFilterValue = (value: any, onUnresolved?: () => void): any => {
 		if (Array.isArray(value)) {
-			return value.map((item) => evaluateFilterValue(item)).filter((item) => item !== undefined)
+			return value
+				.map((item) => evaluateFilterValue(item, onUnresolved))
+				.filter((item, index) => item != null || !isDynamicValue(value[index]))
 		}
-		if (isDynamicValue(value)) {
-			// null ?? undefined → undefined, so nullish filters get dropped on serialization
-			return getDynamicValue(value, {}) ?? undefined
-		}
-		return value
+		return isDynamicValue(value) ? evaluateDynamicValues(value, {}, onUnresolved) : value
 	}
 
-	function getAPIParams(params: Record<string, any> | string | null = null) {
+	function getAPIParams(params: Record<string, any> | string | null = null, onUnresolved?: () => void) {
 		if (!params) return null
 		if (typeof params === "string") {
 			params = JSON.parse(params)
@@ -246,10 +256,10 @@ export function createPageScope(
 		// evaluate on a copy: evaluation re-runs on every context change and must not bake values into the config
 		const evaluated: Record<string, any> = {}
 		for (const [key, value] of Object.entries(params as Record<string, any>)) {
-			// null ?? undefined → undefined, so nullish params get dropped on serialization
-			evaluated[key] = isDynamicValue(value)
-				? (getDynamicValue(value, {}) ?? undefined)
-				: evaluateDynamicValues(value)
+			const result = evaluateDynamicValues(value, {}, onUnresolved)
+			// a {{ }} value of null is empty, so the param is left out
+			if (result === null && isDynamicValue(value)) continue
+			evaluated[key] = result
 		}
 		return evaluated
 	}
@@ -576,11 +586,17 @@ export function createPageScope(
 		return result || undefined
 	}
 
-	function evaluateDynamicValues(value: string | object | number, localContext: ExpressionEvaluationContext = {}): any {
+	function evaluateDynamicValues(
+		value: string | object | number,
+		localContext: ExpressionEvaluationContext = {},
+		onUnresolved?: () => void,
+	): any {
 		/* recurse into arrays/objects and evaluate dynamic expressions */
 		if (typeof value === "string") {
 			if (isDynamicValue(value)) {
-				return getDynamicValue(value, localContext)
+				const result = getDynamicValue(value, localContext)
+				if (result === undefined) onUnresolved?.()
+				return result
 			}
 			if (isFunctionExpression(value)) {
 				const func = stringToFunction(value, localContext)
@@ -592,13 +608,13 @@ export function createPageScope(
 		}
 
 		if (Array.isArray(value)) {
-			return value.map((item) => evaluateDynamicValues(item, localContext))
+			return value.map((item) => evaluateDynamicValues(item, localContext, onUnresolved))
 		}
 
 		if (value !== null && typeof value === "object") {
 			const result: Record<string, any> = {}
 			for (const [key, val] of Object.entries(value)) {
-				result[key] = evaluateDynamicValues(val, localContext)
+				result[key] = evaluateDynamicValues(val, localContext, onUnresolved)
 			}
 			return result
 		}
@@ -771,6 +787,8 @@ export function createPageScope(
 }
 
 export type PageScope = ReturnType<typeof createPageScope>
+
+type DynamicInput<T> = { value: T; unresolved: boolean }
 
 // Prefer the first source that owns the name; fall back to Object.prototype
 // for inherited names such as toString, as a plain object would.

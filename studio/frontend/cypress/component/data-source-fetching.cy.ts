@@ -130,6 +130,17 @@ describe("data source fetching", () => {
 			})
 		})
 
+		it("waits for a filter that reads another data source", () => {
+			const user = documentResource({ document_name: "Administrator" })
+			const filters = JSON.stringify({ name: "{{ user.doc.name }}" })
+
+			cy.wrap(loadPage([user, listResource({ filters })])).then((pageScope: any) => {
+				requestBody("@getList").its("filters").should("deep.equal", { name: "Administrator" })
+				cy.get("@getList.all").should("have.length", 1)
+				cy.wrap(pageScope.resources).its("users.data").should("deep.equal", [ADMINISTRATOR])
+			})
+		})
+
 		it("drops a dynamic filter whose value is empty", () => {
 			const filters = JSON.stringify({ name: "Administrator", user_type: "{{ userType }}" })
 			cy.wrap(loadPage([listResource({ filters })], [variable("userType", "Object", "null")]))
@@ -159,6 +170,29 @@ describe("data source fetching", () => {
 					filters: { name: "Administrator" },
 				})
 				cy.wrap(pageScope.resources).its("userCount.data").should("equal", 1)
+			})
+		})
+
+		it("waits for params that read another data source", () => {
+			const getFullName = (resource_name: string, method: string, filters: any) =>
+				({
+					resource_name,
+					resource_type: "API Resource",
+					url: "/api/method/frappe.client.get_value",
+					method,
+					params: JSON.stringify({ doctype: "User", fieldname: "full_name", filters }),
+					auto: true,
+				}) as Resource
+			const resources = [
+				documentResource({ document_name: "Administrator" }),
+				getFullName("fullName", "GET", "{{ user.doc.name }}"),
+				getFullName("nestedFullName", "POST", { name: "{{ user.doc.name }}" }),
+			]
+
+			cy.wrap(loadPage(resources)).then((pageScope: any) => {
+				cy.wrap(pageScope.resources).its("fullName.data.full_name").should("equal", "Administrator")
+				cy.wrap(pageScope.resources).its("nestedFullName.data.full_name").should("equal", "Administrator")
+				cy.get("@getValue.all").should("have.length", 2)
 			})
 		})
 	})
