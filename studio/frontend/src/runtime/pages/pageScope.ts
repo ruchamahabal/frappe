@@ -244,13 +244,13 @@ export function createPageScope(
 			params = JSON.parse(params)
 		}
 		// evaluate on a copy: evaluation re-runs on every context change and must not bake values into the config
-		const evaluated: Record<string, any> = { ...(params as Record<string, any>) }
-		Object.entries(evaluated).forEach(([key, value]) => {
-			if (isDynamicValue(value)) {
-				// null ?? undefined → undefined, so nullish params get dropped on serialization
-				evaluated[key] = getDynamicValue(value, {}) ?? undefined
-			}
-		})
+		const evaluated: Record<string, any> = {}
+		for (const [key, value] of Object.entries(params as Record<string, any>)) {
+			// null ?? undefined → undefined, so nullish params get dropped on serialization
+			evaluated[key] = isDynamicValue(value)
+				? (getDynamicValue(value, {}) ?? undefined)
+				: evaluateDynamicValues(value)
+		}
 		return evaluated
 	}
 

@@ -145,12 +145,15 @@ describe("data source fetching", () => {
 				resource_type: "API Resource",
 				url: "/api/method/frappe.client.get_count",
 				method: "POST",
-				// only top-level params are evaluated
-				params: JSON.stringify({ doctype: "{{ doctypeName }}", filters: { name: "Administrator" } }),
+				params: JSON.stringify({ doctype: "{{ doctypeName }}", filters: { name: "{{ userName }}" } }),
 				auto: true,
 			} as Resource
+			const variables = [
+				variable("doctypeName", "String", '"User"'),
+				variable("userName", "String", '"Administrator"'),
+			]
 
-			cy.wrap(loadPage([resource], [variable("doctypeName", "String", '"User"')])).then((pageScope: any) => {
+			cy.wrap(loadPage([resource], variables)).then((pageScope: any) => {
 				requestBody("@getCount").should("deep.equal", {
 					doctype: "User",
 					filters: { name: "Administrator" },
